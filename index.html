@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>上海地铁 P+R 停车场地图</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    color: #1f2937;
+    overflow: hidden;
+  }
+
+  /* === Layout === */
+  #app {
+    display: flex;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* === Sidebar (固定不变) === */
+  #sidebar {
+    width: 320px;
+    flex: 0 0 320px;
+    background: #ffffff;
+    border-right: 1px solid #e5e7eb;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 10;
+  }
+  #sidebar header {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid #e5e7eb;
+    background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%);
+    color: #fff;
+  }
+  #sidebar header h1 {
+    margin: 0; font-size: 18px; font-weight: 600; text-align: center;
+  }
+  #sidebar header .meta {
+    margin-top: 4px; font-size: 12px; opacity: 0.85; text-align: center;
+  }
+  #sidebar .filter {
+    padding: 10px 12px;
+    border-bottom: 1px solid #f3f4f6;
+  }
+  #sidebar input[type=text] {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-size: 13px;
+    outline: none;
+  }
+  #sidebar input[type=text]:focus { border-color: #3b82f6; }
+
+  #pr-list {
+    overflow-y: auto;
+    flex: 1;
+  }
+  #pr-list-footer {
+    padding: 8px 16px;
+    font-size: 11px;
+    color: #9ca3af;
+    text-align: center;
+    border-top: 1px solid #e5e7eb;
+    background: #f9fafb;
+    flex: 0 0 auto;
+  }
+  .line-group { border-bottom: 1px solid #f3f4f6; }
+  .line-header {
+    padding: 8px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #6b7280;
+    background: #f9fafb;
+    letter-spacing: 0.5px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 1px solid #f3f4f6;
+  }
+  .line-badge {
+    display: inline-block;
+    width: 22px;
+    text-align: center;
+    padding: 2px 0;
+    margin-right: 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    color: #fff;
+    background: #6b7280;
+  }
+  .pr-item {
+    padding: 10px 16px 10px 24px;
+    cursor: pointer;
+    border-bottom: 1px solid #f9fafb;
+    transition: background 0.15s;
+  }
+  .pr-item:hover { background: #eff6ff; }
+  .pr-item.active { background: #dbeafe; }
+  .pr-item.off-map { background: #fafafa; }
+  .pr-item.off-map .name { color: #6b7280; }
+  .off-tag {
+    display: inline-block;
+    font-size: 10px;
+    background: #f3f4f6;
+    color: #6b7280;
+    padding: 1px 6px;
+    border-radius: 3px;
+    margin-left: 6px;
+    font-weight: 400;
+  }
+  .pr-item .name {
+    font-size: 14px; font-weight: 600; color: #1f2937;
+    margin-bottom: 3px;
+  }
+  .pr-item .addr {
+    font-size: 11px; color: #6b7280; margin-bottom: 4px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pr-item .stats {
+    display: flex; gap: 8px; flex-wrap: wrap;
+    font-size: 11px;
+  }
+  .pr-item .stats span {
+    background: #f3f4f6;
+    padding: 1px 6px;
+    border-radius: 3px;
+    color: #4b5563;
+  }
+  .pr-item .stats span.pr { background: #dbeafe; color: #1e40af; font-weight: 600; }
+
+  /* === Map area (可变缩放) === */
+  #map-area {
+    flex: 1;
+    position: relative;
+    background: #f3f4f6;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  #map-toolbar {
+    height: 44px;
+    flex: 0 0 44px;
+    background: #fff;
+    border-bottom: 1px solid #e5e7eb;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+    z-index: 5;
+  }
+  #map-toolbar button {
+    background: #fff;
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-size: 14px;
+    cursor: pointer;
+    min-width: 32px;
+  }
+  #map-toolbar button:hover { background: #f3f4f6; border-color: #9ca3af; }
+  #map-toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+  #zoom-display {
+    font-size: 13px;
+    color: #4b5563;
+    min-width: 56px;
+    text-align: center;
+  }
+  #map-toolbar .sep { width: 1px; height: 20px; background: #e5e7eb; margin: 0 4px; }
+  #map-toolbar .legend {
+    font-size: 12px; color: #6b7280; margin-left: auto;
+  }
+  #map-watermark {
+    position: absolute;
+    bottom: 12px;
+    right: 16px;
+    font-size: 11px;
+    color: #9ca3af;
+    pointer-events: none;
+    z-index: 5;
+    background: rgba(255,255,255,0.7);
+    padding: 2px 6px;
+    border-radius: 3px;
+  }
+
+  #map-viewport {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    cursor: grab;
+    user-select: none;
+  }
+  #map-viewport.dragging { cursor: grabbing; }
+  #map-inner {
+    position: relative;
+    transform-origin: 0 0;
+    margin: 20px;
+    background: #fff;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  }
+  #map-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    pointer-events: none;
+    user-select: none;
+  }
+  #markers-svg {
+    position: absolute;
+    left: 0; top: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  /* 外层 g 负责 translate 到站点坐标，内层 g 负责 hover/active 缩放 */
+  #markers-svg .marker { cursor: pointer; pointer-events: all; }
+  #markers-svg .marker-shape {
+    transition: transform 0.15s;
+    transform-box: fill-box;
+    transform-origin: center 80%;
+  }
+  #markers-svg .marker:hover .marker-shape { transform: scale(1.18); }
+  #markers-svg .marker.active .marker-shape { transform: scale(1.28); }
+
+  /* === Popup === */
+  .popup {
+    position: absolute;
+    background: #fff;
+    border: 2px solid #1e40af;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    padding: 12px 14px;
+    width: 240px;
+    z-index: 20;
+    font-size: 12px;
+    pointer-events: all;
+  }
+  .popup::after {
+    content: '';
+    position: absolute;
+    bottom: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 8px solid transparent;
+    border-top-color: #1e40af;
+  }
+  .popup .popup-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #dc2626;
+    margin-bottom: 6px;
+    padding-right: 18px;
+    border-bottom: 1px solid #e5e7eb;
+    padding-bottom: 6px;
+  }
+  .popup .popup-addr {
+    font-size: 11px;
+    color: #6b7280;
+    margin-bottom: 8px;
+    line-height: 1.4;
+  }
+  .popup table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .popup table th, .popup table td {
+    text-align: left;
+    padding: 3px 4px;
+    border-bottom: 1px dashed #e5e7eb;
+  }
+  .popup table th { color: #6b7280; font-weight: 500; width: 80px; }
+  .popup table td { color: #1f2937; }
+  .popup table tr:last-child th, .popup table tr:last-child td { border-bottom: none; }
+  .popup table td.fee-pr { color: #1e40af; font-weight: 600; }
+  .popup .popup-close {
+    position: absolute;
+    top: 6px; right: 8px;
+    background: transparent;
+    border: none;
+    color: #9ca3af;
+    cursor: pointer;
+    font-size: 18px;
+    line-height: 1;
+    padding: 0;
+  }
+  .popup .popup-close:hover { color: #1f2937; }
+
+  /* === Line colors (badge) === */
+  .line-1 .line-badge, .line-1 .marker-bg { background: #e4002b; }
+  .line-2 .line-badge, .line-2 .marker-bg { background: #7ab800; }
+  .line-3 .line-badge, .line-3 .marker-bg { background: #ffd100; color: #1f2937; }
+  .line-5 .line-badge, .line-5 .marker-bg { background: #8e57c0; }
+  .line-7 .line-badge, .line-7 .marker-bg { background: #ff6900; }
+  .line-8 .line-badge, .line-8 .marker-bg { background: #0099cc; }
+  .line-9 .line-badge, .line-9 .marker-bg { background: #76c5e3; color: #1f2937; }
+  .line-10 .line-badge, .line-10 .marker-bg { background: #c6afd4; color: #1f2937; }
+  .line-11 .line-badge, .line-11 .marker-bg { background: #870f19; }
+  .line-17 .line-badge, .line-17 .marker-bg { background: #bb2900; }
+  .line-js .line-badge, .line-js .marker-bg { background: #1f2937; }
+
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ Sidebar ============ -->
+  <aside id="sidebar">
+    <header>
+      <h1>🚇 上海地铁 P+R 停车场</h1>
+      <div class="meta">25个 P+R 停车场</div>
+    </header>
+    <div class="filter">
+      <input type="text" id="search" placeholder="搜索站点 / 地址...">
+    </div>
+    <div id="pr-list"></div>
+    <div id="pr-list-footer">📅 数据来源 上海市交通委员会 · 更新于 2024-12-03</div>
+  </aside>
+
+  <!-- ============ Map area ============ -->
+  <main id="map-area">
+    <div id="map-toolbar">
+      <button id="zoom-out" title="缩小">−</button>
+      <span id="zoom-display">100%</span>
+      <button id="zoom-in" title="放大">+</button>
+      <button id="zoom-reset" title="还原">还原</button>
+      <div class="sep"></div>
+      <span class="legend">拖拽移动地图 · 滚轮缩放</span>
+    </div>
+    <div id="map-viewport">
+      <div id="map-inner">
+        <img id="map-image" src="assets/metro_base.png" alt="上海地铁网络图" draggable="false">
+        <svg id="markers-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+    <div id="map-watermark">地图来源：exploreshanghai.com · 2026</div>
+  </main>
+
+</div>
+
+<script>
+/* ==========================================================
+ *  P+R 数据 (来自 https://jtw.sh.gov.cn/zsk/20241203/f57f4753f21b45fca4004b577439a942.html)
+ *  坐标基于 exploremetro.com 官方数字底图 (2560x2560)
+ *  公式: pixel_x = x/100000 + 1280; pixel_y = 1280 - y/100000
+ *  offMap=true 表示该站不在地铁图上（金山铁路属国铁）
+ * ========================================================== */
+const PR_DATA = [
+  // 1号线 (3)
+  { id: '1', line: '1号线', lineClass: 'line-1', name: '富锦路P+R（1号线）',
+    addr: '杨北路1号', spots: 110, pr_spots: 100, fee: '3元/小时', pr_fee: '5',
+    x: 1252.32, y: 295.14 },
+  { id: '2', line: '1号线', lineClass: 'line-1', name: '外环路P+R（1号线）',
+    addr: '梅陇西路外环路地铁站南出口', spots: 209, pr_spots: 100, fee: '6元/小时', pr_fee: '10',
+    x: 703.08, y: 1735.28 },
+  { id: '3', line: '1号线', lineClass: 'line-1', name: '汶水路P+R（1号线）',
+    addr: '共和新路3070号', spots: 370, pr_spots: 370, fee: '7元/小时', pr_fee: '10',
+    x: 1252.32, y: 680.98 },
+  // 2号线 (2)
+  { id: '4', line: '2号线', lineClass: 'line-2', name: '淞虹路P+R（2号线·虹桥临空）',
+    addr: '金钟路631弄3号', spots: 293, pr_spots: 293, fee: '5元/小时', pr_fee: '10',
+    x: 436.98, y: 1077.70 },
+  { id: '5', line: '2号线', lineClass: 'line-2', name: '唐镇P+R（2号线）',
+    addr: '高科东路777弄1-20号', spots: 1580, pr_spots: 97, fee: '7元/小时', pr_fee: '10',
+    x: 2149.88, y: 1385.32 },
+  // 3号线 (1)
+  { id: '6', line: '3号线', lineClass: 'line-3', name: '江杨北路P+R（3号线）',
+    addr: '江杨北路1801号', spots: 96, pr_spots: 96, fee: '3元/小时', pr_fee: '5',
+    x: 1503.79, y: 178.83 },
+  // 5号线 (1)
+  { id: '7', line: '5号线', lineClass: 'line-5', name: '奉贤新城P+R（5号线）',
+    addr: '金海公路3800号', spots: 1323, pr_spots: 100, fee: '小型车7元/小时', pr_fee: '8',
+    x: 656.16, y: 2531.88 },
+  // 7号线 (3)
+  { id: '8', line: '7号线', lineClass: 'line-7', name: '大场镇P+R（7号线）',
+    addr: '沪太路1899号', spots: 720, pr_spots: 720, fee: '6元/小时', pr_fee: '10',
+    x: 1052.88, y: 642.90 },
+  { id: '9', line: '7号线', lineClass: 'line-7', name: '美兰湖P+R（7号线）',
+    addr: '宝山区罗芬路1088号', spots: 455, pr_spots: 455, fee: '4元/小时', pr_fee: '5',
+    x: 1052.88, y: 130.83 },
+  { id: '10', line: '7号线', lineClass: 'line-7', name: '刘行P+R（7号线）',
+    addr: '宝山区陆翔路沪联路北80米', spots: 80, pr_spots: 109, fee: '小型车6元/时', pr_fee: '12',
+    x: 1052.70, y: 284.86 },
+  // 8号线 (3)
+  { id: '11', line: '8号线', lineClass: 'line-8', name: '联航路P+R（8号线）',
+    addr: '浦星公路1969号', spots: 1200, pr_spots: 300, fee: '6元/小时', pr_fee: '12',
+    x: 1173.24, y: 2083.75 },
+  { id: '12', line: '8号线', lineClass: 'line-8', name: '芦恒路P+R（8号线）',
+    addr: '浦星公路569号', spots: 590, pr_spots: 500, fee: '6元/小时（15分钟免费，首小时后半小时3元）', pr_fee: '10',
+    x: 1173.24, y: 1898.80 },
+  { id: '13', line: '8号线', lineClass: 'line-8', name: '沈杜公路P+R（航天博物馆·8号线）',
+    addr: '闵行区浦江镇沈杜公路3900号', spots: 496, pr_spots: 496, fee: '6元/小时', pr_fee: '10',
+    x: 1172.70, y: 2146.94 },
+  // 9号线 (2)
+  { id: '14', line: '9号线', lineClass: 'line-9', name: '松江大学城P+R（9号线）',
+    addr: '松江区嘉松南路1665号-4', spots: 331, pr_spots: 331, fee: '5元/小时（24小时内20元封顶）', pr_fee: '5',
+    x: 375.06, y: 1718.78 },
+  { id: '15', line: '9号线', lineClass: 'line-9', name: '佘山站P+R（佘山宝乐汇·9号线）',
+    addr: '泗凯南路（佘月路与古楼公路之间）', spots: 255, pr_spots: 241, fee: '小型车7元/时', pr_fee: '8',
+    x: 375.06, y: 1598.66 },
+  // 10号线 (1)
+  { id: '16', line: '10号线', lineClass: 'line-10', name: '航中路P+R（10号线）',
+    addr: '上坤路50号', spots: 487, pr_spots: 109, fee: '小型车6元/小时（分车型）', pr_fee: '12',
+    x: 334.56, y: 1403.38 },
+  // 11号线 (5)
+  { id: '17', line: '11号线', lineClass: 'line-11', name: '嘉定安亭P+R（11号线）',
+    addr: '嘉定区安亭镇墨玉南路1077号地下一层', spots: 842, pr_spots: 200, fee: '7元/小时（前15分钟免费）', pr_fee: '5',
+    x: 237.55, y: 452.24 },
+  { id: '18', line: '11号线', lineClass: 'line-11', name: '嘉定南翔P+R（11号线）',
+    addr: '嘉定区南翔镇真南路4368弄4号', spots: 580, pr_spots: 180, fee: '6元/小时（首半小时免费）', pr_fee: '10',
+    x: 588.35, y: 576.55 },
+  { id: '19', line: '11号线', lineClass: 'line-11', name: '嘉定西P+R（11号线）',
+    addr: '嘉定区柳梁路北侧', spots: 67, pr_spots: 67, fee: '5元/小时', pr_fee: '5',
+    x: 465.38, y: 346.03 },
+  { id: '20', line: '11号线', lineClass: 'line-11', name: '嘉定新城P+R（11号线）',
+    addr: '嘉定区胜辛路426号', spots: 2095, pr_spots: 504, fee: '6元/小时', pr_fee: '10',
+    x: 465.38, y: 452.50 },
+  { id: '21', line: '11号线', lineClass: 'line-11', name: '陈翔公路P+R（11号线）',
+    addr: '嘉定区古猗园路1399弄8号一层', spots: 200, pr_spots: 200, fee: '小型车7元/小时', pr_fee: '8',
+    x: 548.47, y: 536.31 },
+  // 17号线 (1)
+  { id: '22', line: '17号线', lineClass: 'line-17', name: '漕盈路P+R（17号线）',
+    addr: '青浦区盈港路1666弄33、36号', spots: 789, pr_spots: 228, fee: '6元/小时（3小时免费，封顶20）', pr_fee: '5',
+    x: 131.56, y: 1581.51 },
+  // 金山铁路 (3) - 国铁线路，exploremetro 地图不收录，标 offMap
+  { id: '23', line: '金山铁路', lineClass: 'line-js', name: '金山卫站P+R（金山铁路）',
+    addr: '金山区隆安东路轨交22号线金山卫站', spots: 526, pr_spots: 526, fee: '2元/小时', pr_fee: '5',
+    offMap: true },
+  { id: '24', line: '金山铁路', lineClass: 'line-js', name: '天工路金山园区P+R（金山铁路）',
+    addr: '天工路金山园区站', spots: 102, pr_spots: 102, fee: '2元/小时', pr_fee: '5',
+    offMap: true },
+  { id: '25', line: '金山铁路', lineClass: 'line-js', name: '亭林站P+R（金山铁路）',
+    addr: '金山铁路亭林站（近南亭公路5033号）', spots: 172, pr_spots: 172, fee: '2元/小时', pr_fee: '5',
+    offMap: true },
+];
+
+const IMG_W = 2560;
+const IMG_H = 2560;
+
+/* ==========================================================
+ *  Render sidebar (按线路分组)
+ * ========================================================== */
+function renderSidebar(filter) {
+  const container = document.getElementById('pr-list');
+  const byLine = {};
+  PR_DATA.forEach(p => {
+    if (filter && !(p.name.includes(filter) || p.addr.includes(filter) || p.line.includes(filter))) return;
+    if (!byLine[p.line]) byLine[p.line] = [];
+    byLine[p.line].push(p);
+  });
+  let html = '';
+  // 顺序：1,2,3,5,7,8,9,10,11,17,金山铁路
+  const order = ['1号线','2号线','3号线','5号线','7号线','8号线','9号线','10号线','11号线','17号线','金山铁路'];
+  order.forEach(line => {
+    if (!byLine[line]) return;
+    html += `<div class="line-group ${PR_DATA.find(p=>p.line===line).lineClass}">`;
+    html += `<div class="line-header"><span class="line-badge">${line.replace('号线','').replace('金山铁路','JS')}</span>${line} <span style="float:right;color:#9ca3af;font-weight:400">${byLine[line].length}个</span></div>`;
+    byLine[line].forEach(p => {
+      const offTag = p.offMap ? ' <span class="off-tag">图外</span>' : '';
+      html += `<div class="pr-item${p.offMap ? ' off-map' : ''}" data-id="${p.id}">
+        <div class="name">${p.name}${offTag}</div>
+        <div class="addr">📍 ${p.addr}</div>
+        <div class="stats">
+          <span>总泊位 ${p.spots}</span>
+          <span>P+R泊位 ${p.pr_spots}</span>
+          <span>普 ${p.fee}</span>
+          <span class="pr">P+R ${p.pr_fee}元/次</span>
+        </div>
+      </div>`;
+    });
+    html += `</div>`;
+  });
+  container.innerHTML = html || '<div style="padding:20px;color:#9ca3af;text-align:center">无匹配结果</div>';
+  container.querySelectorAll('.pr-item').forEach(el => {
+    el.addEventListener('click', () => focusMarker(el.dataset.id, true));
+  });
+}
+
+/* ==========================================================
+ *  Render markers (SVG teardrops)
+ * ========================================================== */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function renderMarkers() {
+  const svg = document.getElementById('markers-svg');
+  svg.setAttribute('viewBox', `0 0 ${IMG_W} ${IMG_H}`);
+  svg.innerHTML = '';
+  PR_DATA.forEach(p => {
+    if (p.offMap) return;  // 跳过金山铁路等不在主图上的站
+    const g = document.createElementNS(SVG_NS, 'g');
+    g.setAttribute('class', 'marker');
+    g.setAttribute('data-id', p.id);
+    g.setAttribute('transform', `translate(${p.x},${p.y})`);
+    // 内部 g 用于 hover/active 缩放（不影响定位）
+    const inner = document.createElementNS(SVG_NS, 'g');
+    inner.setAttribute('class', 'marker-shape');
+    g.appendChild(inner);
+    // 三角形 (倒置水滴，尖端在 0,0 即站点位置；三角上边在 y=-52)
+    const tri = document.createElementNS(SVG_NS, 'path');
+    tri.setAttribute('d', 'M -22,-52 L 22,-52 L 0,0 Z');
+    tri.setAttribute('fill', '#1e40af');
+    tri.setAttribute('stroke', '#ffffff');
+    tri.setAttribute('stroke-width', '3');
+    tri.setAttribute('stroke-linejoin', 'round');
+    inner.appendChild(tri);
+    // 圆形头 (中心 0,-84, 半径 32, 底部刚好接住三角上边 y=-52)
+    const cir = document.createElementNS(SVG_NS, 'circle');
+    cir.setAttribute('cx', 0);
+    cir.setAttribute('cy', -84);
+    cir.setAttribute('r', 32);
+    cir.setAttribute('fill', '#1e40af');
+    cir.setAttribute('stroke', '#ffffff');
+    cir.setAttribute('stroke-width', '3');
+    inner.appendChild(cir);
+    // P+R 文字 (跟随圆心)
+    const txt = document.createElementNS(SVG_NS, 'text');
+    txt.setAttribute('x', 0);
+    txt.setAttribute('y', -77);
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('fill', '#ffffff');
+    txt.setAttribute('font-size', '20');
+    txt.setAttribute('font-weight', '700');
+    txt.setAttribute('font-family', 'sans-serif');
+    txt.textContent = 'P+R';
+    inner.appendChild(txt);
+    g.addEventListener('click', e => {
+      e.stopPropagation();
+      focusMarker(p.id, false);
+    });
+    svg.appendChild(g);
+  });
+}
+
+/* ==========================================================
+ *  Popup management
+ * ========================================================== */
+let activePopup = null;
+let activeMarkerId = null;
+
+function focusMarker(id, fromSidebar) {
+  const p = PR_DATA.find(x => x.id === id);
+  if (!p) return;
+  // 关闭已有 popup
+  closePopup();
+  // 标记 active
+  document.querySelectorAll('#markers-svg .marker').forEach(m => {
+    m.classList.toggle('active', m.dataset.id === id);
+  });
+  document.querySelectorAll('.pr-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.id === id);
+  });
+  activeMarkerId = id;
+  // 创建 popup
+  showPopup(p, fromSidebar);
+  // 滚到可见（offMap 站不滚）
+  if (fromSidebar && !p.offMap) panToMarker(p);
+}
+
+function showPopup(p, fromSidebar) {
+  const inner = document.getElementById('map-inner');
+  const popup = document.createElement('div');
+  popup.className = 'popup';
+  popup.dataset.id = p.id;
+  // popup 是 HTML 元素，固定 CSS 像素大小；定位用 inner 当前显示像素
+  // inner 显示尺寸 = IMG_W*zoom × IMG_H*zoom
+  const innerW = inner.clientWidth;
+  const scale = innerW / IMG_W;        // 当前显示缩放
+  const popW = 240;                     // popup CSS 宽
+  const popH = 240;                     // popup CSS 高（估算）
+  // offMap 站：放地图中心
+  let markerCssX, markerCssY;
+  if (p.offMap) {
+    markerCssX = IMG_W * scale / 2;
+    markerCssY = IMG_H * scale / 2;
+  } else {
+    markerCssX = p.x * scale;
+    markerCssY = p.y * scale;
+  }
+  // 标记的 tip 在 (markerCssX, markerCssY)；水滴头在上方 (markerCssY - 32*scale)
+  // popup 放在水滴头上方
+  let popX = markerCssX - popW / 2;
+  let popY = markerCssY - popH - 80 * scale;
+  // 边界保护
+  if (popX < 8) popX = 8;
+  if (popX + popW > innerW - 8) popX = innerW - popW - 8;
+  if (popY < 8) popY = markerCssY + 60 * scale; // 上方没空间就放下面
+  popup.style.left = popX + 'px';
+  popup.style.top = popY + 'px';
+
+  popup.innerHTML = `
+    <button class="popup-close" title="关闭">×</button>
+    <div class="popup-title">${p.name}</div>
+    <div class="popup-addr">📍 ${p.addr}</div>
+    <table>
+      <tr><th>总泊位</th><td>${p.spots}</td></tr>
+      <tr><th>P+R泊位</th><td>${p.pr_spots}</td></tr>
+      <tr><th>普通收费</th><td>${p.fee}</td></tr>
+      <tr><th>P+R收费</th><td class="fee-pr">${p.pr_fee} 元/次</td></tr>
+    </table>
+  `;
+  inner.appendChild(popup);
+  activePopup = popup;
+  popup.querySelector('.popup-close').addEventListener('click', closePopup);
+}
+
+function closePopup() {
+  if (activePopup) { activePopup.remove(); activePopup = null; }
+  document.querySelectorAll('#markers-svg .marker').forEach(m => m.classList.remove('active'));
+  document.querySelectorAll('.pr-item').forEach(el => el.classList.remove('active'));
+  activeMarkerId = null;
+}
+
+/* ==========================================================
+ *  Pan map so marker is visible
+ * ========================================================== */
+function panToMarker(p) {
+  const vp = document.getElementById('map-viewport');
+  const inner = document.getElementById('map-inner');
+  const innerW = inner.clientWidth;
+  const scale = innerW / IMG_W;
+  const marginL = parseInt(getComputedStyle(inner).marginLeft) || 20;
+  const marginT = parseInt(getComputedStyle(inner).marginTop) || 20;
+  const markerCssX = p.x * scale + marginL;
+  const markerCssY = p.y * scale + marginT;
+  const targetX = markerCssX - vp.clientWidth / 2;
+  const targetY = markerCssY - vp.clientHeight / 2;
+  vp.scrollTo({ left: Math.max(0, targetX), top: Math.max(0, targetY), behavior: 'smooth' });
+}
+
+/* ==========================================================
+ *  Zoom
+ * ========================================================== */
+let zoomLevel = 1.0;          // 1.0 = 内层宽度等于 IMG_W 的默认缩放
+const ZOOM_MIN = 0.3;
+const ZOOM_MAX = 3.0;
+const ZOOM_STEP = 0.2;
+
+function applyZoom() {
+  const inner = document.getElementById('map-inner');
+  const w = IMG_W * zoomLevel;
+  const h = IMG_H * zoomLevel;
+  inner.style.width = w + 'px';
+  inner.style.height = h + 'px';
+  document.getElementById('zoom-display').textContent = Math.round(zoomLevel * 100) + '%';
+  document.getElementById('zoom-out').disabled = zoomLevel <= ZOOM_MIN + 0.01;
+  document.getElementById('zoom-in').disabled = zoomLevel >= ZOOM_MAX - 0.01;
+}
+
+function setZoom(z, anchor) {
+  z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+  if (Math.abs(z - zoomLevel) < 0.001) return;
+  const viewport = document.getElementById('map-viewport');
+  let focusX, focusY;
+  if (anchor) {
+    const rect = viewport.getBoundingClientRect();
+    focusX = anchor.clientX - rect.left + viewport.scrollLeft;
+    focusY = anchor.clientY - rect.top + viewport.scrollTop;
+  } else {
+    focusX = viewport.scrollLeft + viewport.clientWidth / 2;
+    focusY = viewport.scrollTop + viewport.clientHeight / 2;
+  }
+  // 锚点在 inner 中的位置 (未缩放前)
+  const inner = document.getElementById('map-inner');
+  const oldW = inner.clientWidth;
+  const ratioX = (focusX - parseInt(getComputedStyle(inner).marginLeft || 20)) / oldW;
+  const ratioY = (focusY - parseInt(getComputedStyle(inner).marginTop || 20)) / (oldW * IMG_H / IMG_W);
+  zoomLevel = z;
+  applyZoom();
+  // 调整滚动使锚点保持不动
+  const newW = inner.clientWidth;
+  const newMarginL = parseInt(getComputedStyle(inner).marginLeft || 20);
+  const newMarginT = parseInt(getComputedStyle(inner).marginTop || 20);
+  const newFocusX = ratioX * newW + newMarginL;
+  const newFocusY = ratioY * (newW * IMG_H / IMG_W) + newMarginT;
+  viewport.scrollLeft = newFocusX - viewport.clientWidth / 2;
+  viewport.scrollTop = newFocusY - viewport.clientHeight / 2;
+}
+
+/* ==========================================================
+ *  Init
+ * ========================================================== */
+function init() {
+  renderSidebar();
+  renderMarkers();
+  applyZoom();
+
+  document.getElementById('zoom-in').addEventListener('click', () => setZoom(zoomLevel + ZOOM_STEP));
+  document.getElementById('zoom-out').addEventListener('click', () => setZoom(zoomLevel - ZOOM_STEP));
+  document.getElementById('zoom-reset').addEventListener('click', () => { setZoom(1.0); vp.scrollTo(0,0); });
+
+  // 搜索框
+  document.getElementById('search').addEventListener('input', e => {
+    renderSidebar(e.target.value.trim());
+  });
+
+  // 拖拽平移地图
+  const viewport = document.getElementById('map-viewport');
+  let isDragging = false;
+  let dragMoved = false;
+  let dragStartX = 0, dragStartY = 0;
+  let dragStartScrollLeft = 0, dragStartScrollTop = 0;
+  const DRAG_THRESHOLD = 4;
+  let suppressNextClick = false;
+
+  viewport.addEventListener('mousedown', e => {
+    // 点在 marker 或 popup 上不开始拖拽
+    if (e.target.closest('.marker') || e.target.closest('.popup')) return;
+    if (e.button !== 0) return;  // 只响应左键
+    isDragging = true;
+    dragMoved = false;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragStartScrollLeft = viewport.scrollLeft;
+    dragStartScrollTop = viewport.scrollTop;
+    viewport.classList.add('dragging');
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (!dragMoved && (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD)) {
+      dragMoved = true;
+    }
+    if (dragMoved) {
+      viewport.scrollLeft = dragStartScrollLeft - dx;
+      viewport.scrollTop = dragStartScrollTop - dy;
+    }
+  });
+
+  document.addEventListener('mouseup', e => {
+    if (!isDragging) return;
+    isDragging = false;
+    viewport.classList.remove('dragging');
+    if (dragMoved) suppressNextClick = true;
+  });
+
+  // 点击地图空白处关闭 popup（拖拽后那次 click 不触发）
+  viewport.addEventListener('click', e => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    if (!e.target.closest('.marker') && !e.target.closest('.popup')) closePopup();
+  });
+
+  // 滚轮缩放；拖拽平移地图
+  viewport.addEventListener('wheel', e => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP;
+    setZoom(zoomLevel + delta, e);
+  }, { passive: false });
+
+  // 适应初始显示：根据视口计算最佳 zoom
+  const vp = document.getElementById('map-viewport');
+  const fitW = (vp.clientWidth - 40) / IMG_W;
+  const fitH = (vp.clientHeight - 40) / IMG_H;
+  const fit = Math.min(fitW, fitH);
+  if (fit < 1) {
+    zoomLevel = Math.max(ZOOM_MIN, Math.min(1, fit));
+    applyZoom();
+  }
+}
+
+init();
+</script>
+</body>
+</html>
